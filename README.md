@@ -104,32 +104,50 @@ prova e nenhuma capacidade é declarada sem teste.
 
 ### Sistema
 
-```text
- Nó de I/O remoto (io_node, 100 Hz)          Controlador soft-PLC (scan 50 ms)                 Supervisão
- ┌───────────────────────────────┐   Modbus  ┌──────────────────────────────────────┐ Modbus  ┌──────────────────┐
- │ planta térmica (bomba, vazão, │   TCP     │ thread de I/O (20 ms, stale-check)   │  TCP    │ gateway Python   │
- │ temperatura, válvula)         │◄─────────►│        ↓ imagem de processo          │◄───────►│  ├─ REST + IHM   │
- │ watchdog de saída 500 ms      │  :15021   │ motor: C++  ⇄ sombra ⇄  ST (stvm)    │ :15020  │  ├─ /metrics     │
- │ injeção: falha, congelamento, │ (fieldnet)│        ↓ PI + anti-windup            │         │  └─ MQTT ───────►│ Mosquitto
- │ latência                      │           │ timing p50/p95/p99 · watchdogs       │         └──────────────────┘ :1883
- └───────────────────────────────┘           └──────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph campo["Nó de I/O remoto (io_node, 100 Hz)"]
+        planta["Planta térmica"]
+        wdo["Watchdog de saída 500 ms"]
+        inj["Injeção de falhas"]
+    end
+    subgraph plc["Controlador soft-PLC (scan 50 ms)"]
+        io["Thread de I/O (20 ms)"] --> img["Imagem de processo"]
+        img --> motor["Motor C++ ⇄ sombra ⇄ ST"] --> pi["PI + anti-windup"]
+        tim["Timing p50/p95/p99 · watchdogs"]
+    end
+    subgraph sup["Supervisão"]
+        gw["Gateway Python"] --> rest["REST + IHM"]
+        gw --> met["/metrics"]
+    end
+    mq["Mosquitto :1883"]
+    planta <-->|"Modbus TCP :15021<br/>(fieldnet)"| io
+    plc <-->|"Modbus TCP :15020"| gw
+    gw -->|"MQTT"| mq
 ```
+
+| Bloco | Detalhe |
+|---|---|
+| Nó de I/O remoto | planta térmica (bomba, vazão, temperatura, válvula), watchdog de saída 500 ms, injeção de falha, congelamento e latência |
+| Controlador soft-PLC | thread de I/O (20 ms, stale-check) → imagem de processo; motor C++ ⇄ sombra ⇄ ST (stvm); PI + anti-windup; timing p50/p95/p99 e watchdogs |
+| Supervisão | gateway Python com REST + IHM, `/metrics` e publicação MQTT no Mosquitto (:1883) |
 
 Diagrama Mermaid, ADR-001…011 e tabela completa de modos de falha: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Ciclo de scan (um período de 50 ms)
 
-```text
-sleep_until_precise(prazo absoluto)
-   ↓
-varredura de entradas: fila de comandos · heartbeat · última amostra de campo (stale → inválida)
-   ↓
-lógica: motor primário (C++ ou ST) + motor sombra com as mesmas entradas → contador de divergências
-   ↓
-varredura de saídas: bomba · válvula · carga · injeções → IoChannel (local ou thread de I/O remota)
-   ↓
-diagnóstico: atraso e tempo de execução → janelas de 60 s → registradores Modbus
+```mermaid
+flowchart TB
+    a["sleep_until_precise<br/>(prazo absoluto)"] --> b["Varredura de entradas"]
+    b --> c["Lógica: primário + sombra"] --> d["Varredura de saídas"] --> e["Diagnóstico"]
 ```
+
+| Fase | Detalhe |
+|---|---|
+| Entradas | fila de comandos · heartbeat · última amostra de campo (stale → inválida) |
+| Lógica | motor primário (C++ ou ST) + motor sombra com as mesmas entradas → contador de divergências |
+| Saídas | bomba · válvula · carga · injeções → IoChannel (local ou thread de I/O remota) |
+| Diagnóstico | atraso e tempo de execução → janelas de 60 s → registradores Modbus |
 
 ### Módulos
 
@@ -163,10 +181,19 @@ diagnóstico: atraso e tempo de execução → janelas de 60 s → registradores
 7. O gateway decodifica os registradores e publica REST, Prometheus e MQTT; a IHM mostra valores de I/O sem
    saúde como `STALE`, nunca como medição atual.
 
-```text
-operador → IHM/REST → gateway → Modbus :15020 → scan (motor C++/ST) → thread de I/O → Modbus :15021 → planta
-planta → amostra (seq) → thread de I/O → scan → registradores → gateway → REST / Prometheus / MQTT
+```mermaid
+flowchart LR
+    op["Operador"] --> gw["IHM/REST → gateway"]
+    gw -->|"Modbus :15020"| scan["Scan (motor C++/ST)"]
+    scan --> io["Thread de I/O"]
+    io -->|"Modbus :15021"| planta["Planta"]
+    planta -.->|"amostra (seq)"| io
+    io -.-> scan
+    scan -.->|"registradores"| gw
+    gw -.-> out["REST / Prometheus / MQTT"]
 ```
+
+Linha cheia: comando do operador até a planta. Linha tracejada: amostra da planta até a supervisão.
 
 ---
 
@@ -192,21 +219,22 @@ Em execução, o motor não selecionado roda em sombra e qualquer divergência a
 
 ## 🧪 Desenvolvimento Experimental
 
-```text
-Revisão da v0.1 no ambiente real (Windows + PlatformIO)
-   ↓
-Camada de rede portável → build PlatformIO no Windows e GCC no Linux
-   ↓
-Testes Unity + integração com processos reais (Windows e WSL)
-   ↓
-ST executado no scan + teste diferencial contra o C++
-   ↓
-Nó de I/O remoto + falhas distribuídas (queda, congelamento, latência, watchdog)
-   ↓
-Benchmark de tempo (ocioso/estresse × RT) → correção do timer → nova medição
-   ↓
-Docker Compose (4 serviços, rede de campo isolada) + captura MQTT
+```mermaid
+flowchart TB
+    a["Revisão da v0.1"] --> b["Camada de rede portável"] --> c["Testes Unity + integração"]
+    c --> d["ST no scan + teste diferencial"] --> e["Nó de I/O remoto + falhas"]
+    e --> f["Benchmark de tempo"] --> g["Docker Compose + MQTT"]
 ```
+
+| Etapa | Detalhe |
+|---|---|
+| Revisão da v0.1 | no ambiente real (Windows + PlatformIO) |
+| Camada de rede portável | build PlatformIO no Windows e GCC no Linux |
+| Testes | Unity + integração com processos reais (Windows e WSL) |
+| ST no scan | ST executado no scan + teste diferencial contra o C++ |
+| Nó de I/O remoto | falhas distribuídas (queda, congelamento, latência, watchdog) |
+| Benchmark de tempo | ocioso/estresse × RT → correção do timer → nova medição |
+| Docker Compose | 4 serviços, rede de campo isolada + captura MQTT |
 
 **Achados reais durante o desenvolvimento (não plantados):**
 
@@ -267,7 +295,7 @@ Período de 50 ms; janelas de 15 s; *atraso* = quanto o scan acordou depois do p
 `python scripts/lab.py bench --seconds 15` em 2026-10-19 (valores em µs).
 
 <p align="center">
-  <a href="docs/img/scan_timing.png"><img src="docs/img/scan_timing.png" width="780" alt="Atraso do scan p50 e p99 por plataforma, temporizador e carga"></a>
+  <a href="docs/img/scan_timing.png"><img src="docs/img/scan_timing.png" width="100%" alt="Atraso do scan p50 e p99 por plataforma, temporizador e carga"></a>
   <br><sub>p50 e p99 do atraso do scan por condição (escala log). Gerado por <code>scripts/plot_timing.py</code> a partir de <code>docs/evidence/</code>.</sub>
 </p>
 
@@ -311,14 +339,14 @@ São medições num sistema operacional de uso geral: **não** são garantia de 
 ### 🖥️ IHM — operação normal
 
 <p align="center">
-  <a href="docs/img/hmi_running.png"><img src="docs/img/hmi_running.png" width="760" alt="IHM em RUNNING com motor ST, I/O remoto saudável e tempo de scan"></a>
+  <a href="docs/img/hmi_running.png"><img src="docs/img/hmi_running.png" width="100%" alt="IHM em RUNNING com motor ST, I/O remoto saudável e tempo de scan"></a>
   <br><sub>Motor ST controlando, C++ em sombra (0 divergências), I/O remoto saudável, setpoint alterado de 27 para 26 °C e carga de 60 para 85 %. Captura real da stack em execução.</sub>
 </p>
 
 ### ⚠️ IHM — nó de I/O caído
 
 <p align="center">
-  <a href="docs/img/hmi_io_comm_loss.png"><img src="docs/img/hmi_io_comm_loss.png" width="760" alt="IHM em FAULT IO_COMM_LOSS com valores marcados como STALE"></a>
+  <a href="docs/img/hmi_io_comm_loss.png"><img src="docs/img/hmi_io_comm_loss.png" width="100%" alt="IHM em FAULT IO_COMM_LOSS com valores marcados como STALE"></a>
   <br><sub>O processo do nó de I/O foi encerrado: <code>IO_COMM_LOSS</code> travado, bomba desligada, valores de campo marcados como <code>STALE</code>.</sub>
 </p>
 
@@ -345,17 +373,20 @@ São medições num sistema operacional de uso geral: **não** são garantia de 
 
 ## 🔭 Visão de Longo Prazo
 
-```text
-v0.2 — soft-PLC C++/ST + I/O remoto virtual + IIoT (atual)
-   ↓
-mesmo ST em OpenPLC/matiec + matriz diferencial idêntica
-   ↓
-PREEMPT_RT + isolamento de CPU + falhas de rede com tc netem
-   ↓
-nó de I/O em ESP32 (mesmo contrato Modbus) — hardware-in-the-loop
-   ↓
-OPC UA + segurança OT (autenticação, TLS, ACL, auditoria)
+```mermaid
+flowchart TB
+    a["v0.2 — soft-PLC + I/O remoto + IIoT (atual)"] --> b["Mesmo ST em OpenPLC/matiec"]
+    b --> c["PREEMPT_RT + isolamento de CPU"] --> d["Nó de I/O em ESP32 (HIL)"]
+    d --> e["OPC UA + segurança OT"]
 ```
+
+| Etapa | Detalhe |
+|---|---|
+| v0.2 (atual) | soft-PLC C++/ST + I/O remoto virtual + IIoT |
+| OpenPLC/matiec | mesmo ST + matriz diferencial idêntica |
+| PREEMPT_RT | isolamento de CPU + falhas de rede com `tc netem` |
+| ESP32 | nó de I/O em ESP32 (mesmo contrato Modbus) — hardware-in-the-loop |
+| OPC UA | segurança OT (autenticação, TLS, ACL, auditoria) |
 
 ---
 
@@ -479,9 +510,9 @@ Industrial-Control-Lab/
 ├── gateway/                    cliente Modbus, REST/IHM, histórico, MQTT, Prometheus
 ├── test/                       Unity: test_native, test_stvm, test_modbus
 ├── tests_python/               integração com processos e sockets reais
-├── scripts/                    lab.py, plot_timing.py, build_native.sh, demo, hook do PlatformIO
+├── scripts/                    lab.py, plot_timing.py, build_native.sh, demo, hook PIO
 ├── compose.yaml, Dockerfile.*  4 serviços, redes fieldnet/controlnet
-├── docs/                       requisitos, arquitetura, contrato Modbus, validação, evidências, imagens
+├── docs/                       requisitos, arquitetura, Modbus, validação, evidências
 └── .github/workflows/ci.yml    CI Linux + Windows
 ```
 
