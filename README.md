@@ -497,7 +497,7 @@ Contrato de registradores do controlador e do nó de I/O: [docs/MODBUS_REGISTER_
 
 ```text
 Industrial-Control-Lab/
-├── platformio.ini              envs native (controlador), io_node (nó de I/O) e test (Unity)
+├── platformio.ini              envs native, io_node e test
 ├── src/main.cpp                processo controlador: scan, motores, registradores
 ├── src/io_node/main.cpp        processo do nó de I/O remoto (planta 100 Hz)
 ├── lib/control/                estados, intertravamentos, PI, planta
