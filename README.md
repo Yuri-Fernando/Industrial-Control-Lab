@@ -105,25 +105,24 @@ prova e nenhuma capacidade é declarada sem teste.
 ### Sistema
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph campo["Nó de I/O remoto (io_node, 100 Hz)"]
-        planta["Planta térmica"]
-        wdo["Watchdog de saída 500 ms"]
-        inj["Injeção de falhas"]
+        direction LR
+        planta["Planta térmica"] ~~~ wdo["Watchdog de saída<br/>500 ms"] ~~~ inj["Injeção de falhas"]
     end
     subgraph plc["Controlador soft-PLC (scan 50 ms)"]
-        io["Thread de I/O (20 ms)"] --> img["Imagem de processo"]
-        img --> motor["Motor C++ ⇄ sombra ⇄ ST"] --> pi["PI + anti-windup"]
-        tim["Timing p50/p95/p99 · watchdogs"]
+        direction LR
+        io["Thread de I/O<br/>(20 ms)"] --> img["Imagem de processo"] --> motor["Motor C++ ⇄<br/>sombra ⇄ ST"] --> pi["PI + anti-windup"]
+        tim["Timing p50/p95/p99<br/>watchdogs"]
     end
     subgraph sup["Supervisão"]
+        direction LR
         gw["Gateway Python"] --> rest["REST + IHM"]
         gw --> met["/metrics"]
+        gw -->|"MQTT"| mq["Mosquitto :1883"]
     end
-    mq["Mosquitto :1883"]
-    planta <-->|"Modbus TCP :15021<br/>(fieldnet)"| io
-    plc <-->|"Modbus TCP :15020"| gw
-    gw -->|"MQTT"| mq
+    campo <-->|"Modbus TCP :15021 (fieldnet)"| plc
+    plc <-->|"Modbus TCP :15020"| sup
 ```
 
 | Bloco | Detalhe |
