@@ -137,9 +137,8 @@ Diagrama Mermaid, ADR-001…011 e tabela completa de modos de falha: [docs/ARCHI
 ### Ciclo de scan (um período de 50 ms)
 
 ```mermaid
-flowchart TB
-    a["sleep_until_precise<br/>(prazo absoluto)"] --> b["Varredura de entradas"]
-    b --> c["Lógica: primário + sombra"] --> d["Varredura de saídas"] --> e["Diagnóstico"]
+flowchart LR
+    a["sleep_until_precise<br/>(prazo absoluto)"] --> b["Varredura de entradas"] --> c["Lógica: primário + sombra"] --> d["Varredura de saídas"] --> e["Diagnóstico"]
 ```
 
 | Fase | Detalhe |
@@ -221,9 +220,17 @@ Em execução, o motor não selecionado roda em sombra e qualquer divergência a
 
 ```mermaid
 flowchart TB
-    a["Revisão da v0.1"] --> b["Camada de rede portável"] --> c["Testes Unity + integração"]
-    c --> d["ST no scan + teste diferencial"] --> e["Nó de I/O remoto + falhas"]
-    e --> f["Benchmark de tempo"] --> g["Docker Compose + MQTT"]
+    subgraph R1[" "]
+        direction LR
+        a["Revisão da v0.1"] --> b["Camada de rede portável"] --> c["Testes Unity + integração"] --> d["ST no scan + teste diferencial"]
+    end
+    subgraph R2[" "]
+        direction LR
+        e["Nó de I/O remoto + falhas"] --> f["Benchmark de tempo"] --> g["Docker Compose + MQTT"]
+    end
+    R1 --> R2
+    style R1 fill:none,stroke:none
+    style R2 fill:none,stroke:none
 ```
 
 | Etapa | Detalhe |
@@ -374,10 +381,8 @@ São medições num sistema operacional de uso geral: **não** são garantia de 
 ## 🔭 Visão de Longo Prazo
 
 ```mermaid
-flowchart TB
-    a["v0.2 — soft-PLC + I/O remoto + IIoT (atual)"] --> b["Mesmo ST em OpenPLC/matiec"]
-    b --> c["PREEMPT_RT + isolamento de CPU"] --> d["Nó de I/O em ESP32 (HIL)"]
-    d --> e["OPC UA + segurança OT"]
+flowchart LR
+    a["v0.2 — soft-PLC + I/O remoto + IIoT (atual)"] --> b["Mesmo ST em OpenPLC/matiec"] --> c["PREEMPT_RT + isolamento de CPU"] --> d["Nó de I/O em ESP32 (HIL)"] --> e["OPC UA + segurança OT"]
 ```
 
 | Etapa | Detalhe |
@@ -497,27 +502,26 @@ Contrato de registradores do controlador e do nó de I/O: [docs/MODBUS_REGISTER_
 
 ```text
 Industrial-Control-Lab/
-├── platformio.ini              envs native, io_node e test
-├── src/main.cpp                processo controlador: scan, motores, registradores
-├── src/io_node/main.cpp        processo do nó de I/O remoto (planta 100 Hz)
-├── lib/control/                estados, intertravamentos, PI, planta
-├── lib/stvm/                   interpretador ST + StController
-├── lib/io/                     I/O local/remoto, dispositivo do nó de I/O
-├── lib/modbus/                 servidor, cliente, tratador de quadros
-├── lib/net/                    sockets portáveis POSIX/Winsock
-├── lib/timing/                 percentis, ajuste RT, sono de alta resolução
-├── st/FB_Interlocks.st         intertravamentos IEC 61131-3 ST
-├── gateway/                    cliente Modbus, REST/IHM, histórico, MQTT, Prometheus
-├── test/                       Unity: test_native, test_stvm, test_modbus
-├── tests_python/               integração com processos e sockets reais
-├── scripts/                    lab.py, plot_timing.py, build_native.sh, demo, hook PIO
-├── compose.yaml, Dockerfile.*  4 serviços, redes fieldnet/controlnet
-├── docs/                       requisitos, arquitetura, Modbus, validação, evidências
-└── .github/workflows/ci.yml    CI Linux + Windows
+├── src/                    # main.cpp (controlador: scan, motores) · io_node/ (planta 100 Hz)
+├── lib/
+│   ├── control/            # estados, intertravamentos, PI, planta
+│   ├── stvm/               # interpretador ST + StController
+│   ├── io/                 # I/O local/remoto, dispositivo do nó de I/O
+│   ├── modbus/             # servidor, cliente, tratador de quadros
+│   ├── net/                # sockets portáveis POSIX/Winsock
+│   └── timing/             # percentis, ajuste RT, sono de alta resolução
+├── st/                     # FB_Interlocks.st (IEC 61131-3 ST)
+├── gateway/                # cliente Modbus, REST/IHM, histórico, MQTT, Prometheus
+├── infra/mosquitto/        # configuração do broker MQTT
+├── test/                   # Unity: test_native, test_stvm, test_modbus
+├── tests_python/           # integração com processos e sockets reais
+├── scripts/                # lab.py, plot_timing.py, build_native.sh, demo, hook PIO
+├── docs/                   # requisitos, arquitetura, Modbus, validação, evidence/, img/
+├── .github/workflows/      # ci.yml: Linux + Windows
+└── platformio.ini · compose.yaml · Dockerfile.* · requirements.txt · CHANGELOG.md · LICENSE
 ```
 
-**Não versionado** (`.gitignore`): `.pio/`, `build/`, `reports/` (saídas regeneráveis), `compile_commands.json`,
-`platformio_local.ini` (configuração local de máquina) e `.vscode/launch.json` (gerado pelo PlatformIO com caminhos locais).
+Não versionado (ver [`.gitignore`](.gitignore)): `.pio/`, `build/`, `reports/`, `logs/` e `coverage/` (saídas regeneráveis), `compile_commands.json`, `platformio_local*.ini` e `.vscode/launch.json` (caminhos locais da máquina), `.env` e notas internas de trabalho.
 
 ---
 
